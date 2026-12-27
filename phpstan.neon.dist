@@ -1,0 +1,9 @@
+parameters:
+    level: 8
+    paths:
+        - command.php
+        - src
+        - tests/Unit
+    scanFiles:
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+    treatPhpDocTypesAsCertain: false

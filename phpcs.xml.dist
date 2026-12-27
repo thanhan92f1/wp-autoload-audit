@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<ruleset name="wp-autoload-audit">
+    <description>PSR-12 for the wp-autoload-audit WP-CLI package.</description>
+
+    <file>command.php</file>
+    <file>src</file>
+    <file>tests</file>
+
+    <arg name="extensions" value="php"/>
+    <arg name="colors"/>
+    <arg name="cache" value=".phpcs-cache"/>
+    <arg value="sp"/>
+
+    <rule ref="PSR12"/>
+
+    <!-- command.php must be side-effect only: it registers the command. -->
+    <rule ref="PSR1.Files.SideEffects.FoundWithSymbols">
+        <exclude-pattern>command.php</exclude-pattern>
+    </rule>
+
+    <rule ref="Generic.PHP.ForbiddenFunctions">
+        <properties>
+            <property name="forbiddenFunctions" type="array">
+                <element key="var_dump" value="null"/>
+                <element key="print_r" value="null"/>
+                <element key="error_log" value="null"/>
+            </property>
+        </properties>
+    </rule>
+</ruleset>

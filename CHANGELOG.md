@@ -6,3 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- `wp autoload-audit report`: largest autoloaded options with size, autoload value and a
+  guessed owner (plugin, theme, core) with confidence; `--by-owner`, `--limit`, `--min-size`,
+  `--fields` and table/JSON/CSV/YAML/count output.
+- `wp autoload-audit summary`: total autoloaded size against the Site Health threshold
+  (honours the `site_status_autoloaded_options_size_limit` filter), `--fail-on-critical`.
+- `wp autoload-audit set <option>... --autoload=on|off [--dry-run]` using
+  `wp_set_option_autoload()` on WordPress 6.4+ with a direct-write fallback.
+- Understands every autoload value used by WordPress 6.6+ (`on`, `off`, `auto`, `auto-on`,
+  `auto-off`) as well as legacy `yes`/`no`.

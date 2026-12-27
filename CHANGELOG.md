@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 ### Added
 
 - `wp autoload-audit report`: largest autoloaded options with size, autoload value and a
@@ -24,3 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   snapshot from another site URL or table prefix unless `--force`.
 - Integration tests against real WordPress (latest, 6.5, 6.3) and MySQL in CI, plus a
   `wp package install` job.
+- Release workflow building a package zip (with an optimized autoloader, usable via
+  `wp package install` or `wp --require`) and `SHA256SUMS`.
+
+[Unreleased]: https://github.com/thanhan92f1/wp-autoload-audit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/thanhan92f1/wp-autoload-audit/releases/tag/v0.1.0

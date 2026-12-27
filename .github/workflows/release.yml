@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and publish release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer:v2
+
+      - name: Check that the tag matches the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^## \[${version}\]" CHANGELOG.md \
+            || { echo "CHANGELOG.md has no section for ${version}"; exit 1; }
+
+      - name: Build package zip
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p build dist
+          # git archive honours export-ignore in .gitattributes (no tests, no CI files).
+          git archive --format=tar --prefix=wp-autoload-audit/ HEAD | tar -x -C build
+          composer install --working-dir=build/wp-autoload-audit \
+            --no-dev --optimize-autoloader --no-interaction --no-progress
+          rm -f build/wp-autoload-audit/composer.lock
+          # Smoke test: the bundled autoloader finds the command class.
+          php -r 'require "build/wp-autoload-audit/vendor/autoload.php";
+                  exit(class_exists("AutoloadAudit\\Command") ? 0 : 1);'
+          (cd build && zip -qr "../dist/wp-autoload-audit-${version}.zip" wp-autoload-audit)
+          (cd dist && sha256sum ./*.zip | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Extract release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[.*\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          cat notes.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --verify-tag

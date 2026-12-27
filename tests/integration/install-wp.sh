@@ -16,7 +16,8 @@ DB_USER="${DB_USER:-root}"
 DB_PASS="${DB_PASS:-root}"
 
 if ! command -v wp >/dev/null 2>&1; then
-    curl -fsSL -o /tmp/wp-cli.phar https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/wp-cli.phar \
+        https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
     chmod +x /tmp/wp-cli.phar
     sudo mv /tmp/wp-cli.phar /usr/local/bin/wp
 fi

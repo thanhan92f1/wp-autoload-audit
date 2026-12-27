@@ -46,12 +46,13 @@ expect_failure() { # name command...
     if "$@" >"$WORK/out" 2>&1; then fail "$name (command succeeded)"; else pass "$name"; fi
 }
 
+# `wp eval` takes no positional arguments, so the option name travels in the environment.
 raw_autoload() { # option
-    wpc eval 'global $wpdb; echo (string) $wpdb->get_var($wpdb->prepare(
-        "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", $args[0]));' "$1"
+    AAT_OPTION="$1" wpc eval 'global $wpdb; echo (string) $wpdb->get_var($wpdb->prepare(
+        "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", getenv("AAT_OPTION")));'
 }
 is_in_alloptions() { # option
-    wpc eval 'echo array_key_exists($args[0], wp_load_alloptions()) ? "yes" : "no";' "$1"
+    AAT_OPTION="$1" wpc eval 'echo array_key_exists(getenv("AAT_OPTION"), wp_load_alloptions()) ? "yes" : "no";'
 }
 
 WP_VERSION="$(wpc core version)"

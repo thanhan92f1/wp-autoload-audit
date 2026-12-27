@@ -126,6 +126,9 @@ jobs:
       - run: tests/integration/install-wp.sh /tmp/wordpress latest
       - name: wp package install from this checkout
         run: |
+          # Composer derives the version of a path repository from the branch;
+          # pull requests are checked out detached, so give HEAD a branch name.
+          git checkout -B main
           wp package install "$GITHUB_WORKSPACE"
           wp package list
           wp help autoload-audit

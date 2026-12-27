@@ -74,11 +74,10 @@ final class OptionStore
         }
 
         $placeholders = implode(', ', array_fill(0, count($autoloadedValues), '%s'));
-        $sql = $this->db->prepare(
-            "SELECT option_name, LENGTH(option_value) AS size, autoload FROM {$this->db->options}"
-            . " WHERE autoload IN ({$placeholders})",
-            ...$autoloadedValues
-        );
+        $query = "SELECT option_name, LENGTH(option_value) AS size, autoload FROM {$this->db->options}"
+            . " WHERE autoload IN ({$placeholders})";
+        // The table name comes from $wpdb and every value goes through a placeholder.
+        $sql = $this->db->prepare($query, ...$autoloadedValues); // @phpstan-ignore argument.type
 
         return $this->rows((string) $sql);
     }
@@ -88,10 +87,8 @@ final class OptionStore
      */
     public function autoloadOf(string $option): ?string
     {
-        $sql = $this->db->prepare(
-            "SELECT autoload FROM {$this->db->options} WHERE option_name = %s LIMIT 1",
-            $option
-        );
+        $query = "SELECT autoload FROM {$this->db->options} WHERE option_name = %s LIMIT 1";
+        $sql = $this->db->prepare($query, $option); // @phpstan-ignore argument.type
         $value = $this->db->get_var((string) $sql);
 
         return is_string($value) ? $value : null;

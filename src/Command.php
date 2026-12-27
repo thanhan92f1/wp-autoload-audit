@@ -90,19 +90,24 @@ final class Command
      */
     public function report(array $args, array $assocArgs): void
     {
+        $this->guard(fn () => $this->runReport($args, $assocArgs));
+    }
+
+    /**
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    private function runReport(array $args, array $assocArgs): void
+    {
         $format = (string) Utils\get_flag_value($assocArgs, 'format', 'table');
         $byOwner = (bool) Utils\get_flag_value($assocArgs, 'by-owner', false);
 
-        try {
-            $limit = $this->nonNegativeInt((string) Utils\get_flag_value($assocArgs, 'limit', '20'), 'limit');
-            $minSize = SizeFormatter::parse((string) Utils\get_flag_value($assocArgs, 'min-size', '0'));
-            $allowed = $byOwner ? Report::OWNER_FIELDS : Report::ALL_FIELDS;
-            $defaults = $byOwner ? ['owner', 'options', 'size_human', 'percent'] : Report::DEFAULT_FIELDS;
-            $fieldsArg = Utils\get_flag_value($assocArgs, 'fields');
-            $fields = is_string($fieldsArg) ? Report::parseFields($fieldsArg, $allowed) : $defaults;
-        } catch (InvalidArgumentException $e) {
-            WP_CLI::error($e->getMessage());
-        }
+        $limit = $this->nonNegativeInt((string) Utils\get_flag_value($assocArgs, 'limit', '20'), 'limit');
+        $minSize = SizeFormatter::parse((string) Utils\get_flag_value($assocArgs, 'min-size', '0'));
+        $allowed = $byOwner ? Report::OWNER_FIELDS : Report::ALL_FIELDS;
+        $defaults = $byOwner ? ['owner', 'options', 'size_human', 'percent'] : Report::DEFAULT_FIELDS;
+        $fieldsArg = Utils\get_flag_value($assocArgs, 'fields');
+        $fields = is_string($fieldsArg) ? Report::parseFields($fieldsArg, $allowed) : $defaults;
 
         $store = OptionStore::fromGlobals();
         $rows = $store->autoloadedRows(OptionStore::autoloadedValues());
@@ -159,6 +164,15 @@ final class Command
      * @param array<string, string|bool> $assocArgs
      */
     public function summary(array $args, array $assocArgs): void
+    {
+        $this->guard(fn () => $this->runSummary($args, $assocArgs));
+    }
+
+    /**
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    private function runSummary(array $args, array $assocArgs): void
     {
         $format = (string) Utils\get_flag_value($assocArgs, 'format', 'table');
         $store = OptionStore::fromGlobals();
@@ -220,11 +234,16 @@ final class Command
      */
     public function set(array $args, array $assocArgs): void
     {
-        try {
-            $autoload = AutoloadValue::parseIntent((string) Utils\get_flag_value($assocArgs, 'autoload', ''));
-        } catch (InvalidArgumentException $e) {
-            WP_CLI::error($e->getMessage());
-        }
+        $this->guard(fn () => $this->runSet($args, $assocArgs));
+    }
+
+    /**
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    private function runSet(array $args, array $assocArgs): void
+    {
+        $autoload = AutoloadValue::parseIntent((string) Utils\get_flag_value($assocArgs, 'autoload', ''));
         $dryRun = (bool) Utils\get_flag_value($assocArgs, 'dry-run', false);
 
         $store = OptionStore::fromGlobals();
@@ -293,6 +312,20 @@ final class Command
     }
 
     /**
+     * Runs a command body and reports invalid input as a WP-CLI error.
+     *
+     * @param callable(): void $body
+     */
+    private function guard(callable $body): void
+    {
+        try {
+            $body();
+        } catch (InvalidArgumentException $e) {
+            WP_CLI::error($e->getMessage());
+        }
+    }
+
+    /**
      * @param list<string> $autoloadedValues
      */
     private function applyAutoload(OptionStore $store, string $option, bool $autoload, array $autoloadedValues): bool
@@ -347,11 +380,7 @@ final class Command
     {
         $override = Utils\get_flag_value($assocArgs, 'threshold');
         if (is_string($override) && $override !== '') {
-            try {
-                return SizeFormatter::parse($override);
-            } catch (InvalidArgumentException $e) {
-                WP_CLI::error($e->getMessage());
-            }
+            return SizeFormatter::parse($override);
         }
 
         $filtered = apply_filters('site_status_autoloaded_options_size_limit', Report::DEFAULT_THRESHOLD);

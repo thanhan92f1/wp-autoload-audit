@@ -50,7 +50,9 @@
     "commands": [
       "autoload-audit report",
       "autoload-audit summary",
-      "autoload-audit set"
+      "autoload-audit set",
+      "autoload-audit snapshot",
+      "autoload-audit restore"
     ]
   },
   "scripts": {

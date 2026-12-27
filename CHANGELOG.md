@@ -18,3 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wp_set_option_autoload()` on WordPress 6.4+ with a direct-write fallback.
 - Understands every autoload value used by WordPress 6.6+ (`on`, `off`, `auto`, `auto-on`,
   `auto-off`) as well as legacy `yes`/`no`.
+- `wp autoload-audit snapshot <file>` saves the autoload flag of every option (names and
+  flags only, file mode 0600, written atomically); `-` prints to STDOUT.
+- `wp autoload-audit restore <file> [--dry-run]` writes the exact values back, refuses a
+  snapshot from another site URL or table prefix unless `--force`.
+- Integration tests against real WordPress (latest, 6.5, 6.3) and MySQL in CI, plus a
+  `wp package install` job.

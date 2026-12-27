@@ -83,6 +83,32 @@ final class OptionStore
     }
 
     /**
+     * Autoload value of every option (name => raw value), optionally without
+     * transients.
+     *
+     * @return array<array-key, string>
+     */
+    public function allFlags(bool $includeTransients): array
+    {
+        $query = "SELECT option_name, 0 AS size, autoload FROM {$this->db->options}";
+        if ($includeTransients) {
+            $sql = $query;
+        } else {
+            $query .= ' WHERE option_name NOT LIKE %s AND option_name NOT LIKE %s';
+            $transient = $this->db->esc_like('_transient_') . '%';
+            $siteTransient = $this->db->esc_like('_site_transient_') . '%';
+            $sql = (string) $this->db->prepare($query, $transient, $siteTransient); // @phpstan-ignore argument.type
+        }
+
+        $flags = [];
+        foreach ($this->rows($sql) as $row) {
+            $flags[$row['option_name']] = $row['autoload'];
+        }
+
+        return $flags;
+    }
+
+    /**
      * Current autoload value of one option, or null if the option does not exist.
      */
     public function autoloadOf(string $option): ?string

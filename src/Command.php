@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AutoloadAudit;
 
 use InvalidArgumentException;
+use RuntimeException;
 use WP_CLI;
 use WP_CLI\Utils;
 
@@ -25,9 +26,15 @@ use WP_CLI\Utils;
  *     # Which plugins use the most autoloaded space
  *     $ wp autoload-audit report --by-owner
  *
+ *     # Save the current flags so you can roll back
+ *     $ wp autoload-audit snapshot autoload-before.json
+ *
  *     # Stop autoloading a large option (preview first)
  *     $ wp autoload-audit set my_big_option --autoload=off --dry-run
  *     $ wp autoload-audit set my_big_option --autoload=off
+ *
+ *     # Undo everything since the snapshot
+ *     $ wp autoload-audit restore autoload-before.json
  *
  * @phpstan-import-type Summary from Report
  */
@@ -312,6 +319,173 @@ final class Command
     }
 
     /**
+     * Saves the autoload flag of every option to a JSON file for rollback.
+     *
+     * Only option names and autoload values are written, never option values.
+     * The file is created with permissions 0600. Transients are skipped unless
+     * --include-transients is given, because they come and go.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : Path of the JSON file to write, or - to print to STDOUT.
+     *
+     * [--include-transients]
+     * : Also record transients.
+     *
+     * [--force]
+     * : Overwrite the file if it already exists.
+     *
+     * ## EXAMPLES
+     *
+     *     $ wp autoload-audit snapshot autoload-before.json
+     *     Success: Saved the autoload flags of 412 options to autoload-before.json.
+     *
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    public function snapshot(array $args, array $assocArgs): void
+    {
+        $this->guard(fn () => $this->runSnapshot($args, $assocArgs));
+    }
+
+    /**
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    private function runSnapshot(array $args, array $assocArgs): void
+    {
+        $file = $args[0] ?? '';
+        if ($file === '') {
+            throw new InvalidArgumentException('Please give a file name, or - for STDOUT.');
+        }
+        $force = (bool) Utils\get_flag_value($assocArgs, 'force', false);
+        $includeTransients = (bool) Utils\get_flag_value($assocArgs, 'include-transients', false);
+
+        $store = OptionStore::fromGlobals();
+        $data = Snapshot::create($store->allFlags($includeTransients), [
+            'created_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            'site_url' => $this->siteUrl(),
+            'wp_version' => (string) get_bloginfo('version'),
+            'table_prefix' => $store->tablePrefix(),
+        ]);
+        $json = Snapshot::encode($data);
+
+        if ($file === '-') {
+            echo $json;
+
+            return;
+        }
+
+        if (file_exists($file) && !$force) {
+            throw new InvalidArgumentException(sprintf('%s already exists. Use --force to overwrite it.', $file));
+        }
+        $this->writeFileAtomically($file, $json);
+
+        WP_CLI::success(sprintf('Saved the autoload flags of %d options to %s.', count($data['options']), $file));
+    }
+
+    /**
+     * Restores autoload flags from a snapshot file.
+     *
+     * The exact values from the snapshot are written back (including `auto`
+     * values), so the result matches the moment the snapshot was taken.
+     * Options deleted since then are skipped; options created since then are
+     * left alone.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : Snapshot file written by `wp autoload-audit snapshot`, or - to read STDIN.
+     *
+     * [--dry-run]
+     * : Show what would change without writing anything.
+     *
+     * [--force]
+     * : Restore even if the snapshot was taken on a different site URL or table prefix.
+     *
+     * ## EXAMPLES
+     *
+     *     $ wp autoload-audit restore autoload-before.json --dry-run
+     *     $ wp autoload-audit restore autoload-before.json
+     *
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    public function restore(array $args, array $assocArgs): void
+    {
+        $this->guard(fn () => $this->runRestore($args, $assocArgs));
+    }
+
+    /**
+     * @param list<string>               $args
+     * @param array<string, string|bool> $assocArgs
+     */
+    private function runRestore(array $args, array $assocArgs): void
+    {
+        $file = $args[0] ?? '';
+        $dryRun = (bool) Utils\get_flag_value($assocArgs, 'dry-run', false);
+        $force = (bool) Utils\get_flag_value($assocArgs, 'force', false);
+
+        $data = Snapshot::decode($this->readFile($file));
+        $store = OptionStore::fromGlobals();
+
+        if (!$force) {
+            $siteUrl = $this->siteUrl();
+            if ($data['site_url'] !== '' && rtrim($data['site_url'], '/') !== rtrim($siteUrl, '/')) {
+                $message = sprintf(
+                    'The snapshot was taken on %s but this site is %s. Use --force to restore anyway.',
+                    $data['site_url'],
+                    $siteUrl
+                );
+                throw new InvalidArgumentException($message);
+            }
+            if ($data['table_prefix'] !== '' && $data['table_prefix'] !== $store->tablePrefix()) {
+                $message = sprintf(
+                    'The snapshot is for table prefix "%s" but this site uses "%s". Use --force to restore anyway.',
+                    $data['table_prefix'],
+                    $store->tablePrefix()
+                );
+                throw new InvalidArgumentException($message);
+            }
+        }
+
+        $plan = Snapshot::plan($data['options'], $store->allFlags(true));
+        $restored = 0;
+        $failed = 0;
+        foreach ($plan['changes'] as $change) {
+            $line = sprintf("'%s' autoload '%s' -> '%s'.", $change['option'], $change['from'], $change['to']);
+            if ($dryRun) {
+                WP_CLI::log('Would set ' . $line);
+                continue;
+            }
+            if ($store->writeAutoload($change['option'], $change['to'])) {
+                WP_CLI::log('Set ' . $line);
+                $restored++;
+            } else {
+                WP_CLI::warning(sprintf("Could not restore autoload for '%s'.", $change['option']));
+                $failed++;
+            }
+        }
+        foreach ($plan['missing'] as $option) {
+            WP_CLI::debug(sprintf("Skipped '%s': it no longer exists.", $option), 'autoload-audit');
+        }
+
+        $message = sprintf(
+            '%s %d, unchanged %d, missing %d (no longer exist), failed %d.',
+            $dryRun ? 'Dry run: would restore' : 'Restored',
+            $dryRun ? count($plan['changes']) : $restored,
+            $plan['unchanged'],
+            count($plan['missing']),
+            $failed
+        );
+        if ($failed > 0) {
+            WP_CLI::error($message);
+        }
+        WP_CLI::success($message);
+    }
+
+    /**
      * Runs a command body and reports invalid input as a WP-CLI error.
      *
      * @param callable(): void $body
@@ -320,8 +494,62 @@ final class Command
     {
         try {
             $body();
-        } catch (InvalidArgumentException $e) {
+        } catch (InvalidArgumentException | RuntimeException $e) {
             WP_CLI::error($e->getMessage());
+        }
+    }
+
+    private function siteUrl(): string
+    {
+        $url = get_option('siteurl');
+
+        return is_string($url) ? $url : '';
+    }
+
+    /**
+     * @throws InvalidArgumentException When the file cannot be read.
+     */
+    private function readFile(string $file): string
+    {
+        if ($file === '') {
+            throw new InvalidArgumentException('Please give a snapshot file, or - for STDIN.');
+        }
+
+        if ($file === '-') {
+            $contents = stream_get_contents(STDIN);
+        } else {
+            $contents = is_file($file) && is_readable($file) ? file_get_contents($file) : false;
+        }
+        if (!is_string($contents)) {
+            throw new InvalidArgumentException(sprintf('Cannot read %s.', $file));
+        }
+
+        return $contents;
+    }
+
+    /**
+     * Writes to a temporary file in the same directory and renames it, so an
+     * interrupted run never leaves a truncated snapshot behind.
+     *
+     * @throws RuntimeException When the file cannot be written.
+     */
+    private function writeFileAtomically(string $file, string $contents): void
+    {
+        $dir = dirname($file);
+        if (!is_dir($dir) || !is_writable($dir)) {
+            throw new RuntimeException(sprintf('Directory %s does not exist or is not writable.', $dir));
+        }
+
+        $tmp = tempnam($dir, '.autoload-audit-');
+        if ($tmp === false) {
+            throw new RuntimeException(sprintf('Could not create a temporary file in %s.', $dir));
+        }
+
+        if (file_put_contents($tmp, $contents) !== strlen($contents) || !rename($tmp, $file)) {
+            if (is_file($tmp)) {
+                unlink($tmp);
+            }
+            throw new RuntimeException(sprintf('Could not write %s.', $file));
         }
     }
 
